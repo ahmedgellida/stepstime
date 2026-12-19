@@ -126,7 +126,7 @@ export function ContactsForm() {
         </div>
       </Field>
       {msg && <p className={cx('text-xs', msg.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400')}>{msg.text}</p>}
-      {c.error && <p className="text-xs text-red-600 dark:text-red-400">{c.error}</p>}
+      {c.error && c.error !== msg?.text && <p className="text-xs text-red-600 dark:text-red-400">{c.error}</p>}
 
       {c.incoming.length > 0 && (
         <div className="space-y-2">
