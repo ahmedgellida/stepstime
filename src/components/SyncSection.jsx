@@ -4,6 +4,7 @@ import { useStore } from '../store/store';
 import { createGist, encryptSnapshot, findGist, getConfig, getStatus, isConfigured, providerOf, pullRemote, pushRemote, setConfig, snapshot, subscribeStatus } from '../lib/sync';
 import { builtInProject, builtInUrl, projectOf, sendCode, sendPasswordReset, signInPassword, signOutSupabase, signUpPassword, verifyCode } from '../lib/supabaseSync';
 import { fetchRemote } from './SyncManager';
+import { createSeed } from '../lib/seed';
 import { Button, Field, inputCls } from './ui';
 
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
@@ -81,6 +82,41 @@ function RepairSync({ sync, error }) {
   );
 }
 
+/** Premier branchement d'un compte neuf sur un espace qui contient déjà des données. */
+function FreshAccountChoice({ state, busy, onEmpty, onSend, onCancel }) {
+  const own = localOnly(state, null);
+  return (
+    <div className="fresh-account space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs dark:border-amber-500/30 dark:bg-amber-500/10">
+      <p className="font-medium">Ce compte est neuf, mais cet espace contient déjà des données ({own.label}). Que faire ?</p>
+      <Button
+        size="sm"
+        variant="primary"
+        disabled={busy}
+        className="w-full justify-center"
+        onClick={() =>
+          window.confirm(`Effacer ${own.label} de cet espace et commencer vide ? Si ces données appartiennent à quelqu’un d’autre, vérifiez qu’elles sont bien dans son compte (ou annulez et utilisez « Ajouter un utilisateur »).`) && onEmpty()
+        }
+      >
+        Commencer vide (nouvelle personne)
+      </Button>
+      <Button
+        size="sm"
+        disabled={busy}
+        className="w-full justify-center"
+        onClick={() => window.confirm(`Envoyer ${own.label} vers ce compte ? Choisissez cela seulement si ces données sont bien les vôtres.`) && onSend()}
+      >
+        Envoyer les données de cet appareil vers ce compte
+      </Button>
+      <button type="button" disabled={busy} className="block w-full text-center text-zinc-500 underline" onClick={onCancel}>
+        Annuler
+      </button>
+      <p className="text-zinc-500">
+        « Commencer vide » vide cet espace sur cet appareil ; si ces données appartiennent à quelqu’un d’autre, elles restent dans son propre compte. Pour que chacun garde son espace sur le même appareil, utilisez plutôt la pastille › « Ajouter un utilisateur ».
+      </p>
+    </div>
+  );
+}
+
 /** Section « Synchronisation PC ↔ téléphone » des paramètres. */
 export default function SyncSection() {
   const { state, actions } = useStore();
@@ -141,8 +177,13 @@ export default function SyncSection() {
       const c = { provider: 'supabase', url: builtInUrl() ? undefined : url, key: builtInProject() ? undefined : key, email: user.email || email.trim(), userId: user.id, passphrase: pass };
       const text = await pullRemote(c);
       if (!text) {
-        await pushRemote(c, await encryptSnapshot(snapshot(state), pass));
-        finish(c, 'Synchronisation Supabase activée : vos données de cet appareil sont envoyées (chiffrées).');
+        // Compte neuf : si cet espace contient déjà des données (peut-être celles d'une autre personne),
+        // on demande avant de les envoyer vers ce compte.
+        if (localOnly(state, null).total > 0) setPending({ cfg: c, remote: null, fresh: true });
+        else {
+          await pushRemote(c, await encryptSnapshot(snapshot(state), pass));
+          finish(c, 'Synchronisation Supabase activée : vos données de cet appareil sont envoyées (chiffrées).');
+        }
       } else {
         const remote = await fetchRemote(c);
         setPending({ cfg: c, remote });
@@ -199,7 +240,41 @@ export default function SyncSection() {
         <Smartphone className="h-3.5 w-3.5" /> Synchronisation PC ↔ téléphone
       </h4>
 
-      {pending ? (
+      {pending?.fresh ? (
+        <FreshAccountChoice
+          state={state}
+          busy={busy}
+          onEmpty={async () => {
+            setBusy(true);
+            try {
+              actions.resetData();
+              const empty = snapshot({ ...state, ...createSeed(state.theme), tombstones: {} });
+              await pushRemote(pending.cfg, await encryptSnapshot(empty, pending.cfg.passphrase));
+              finish(pending.cfg, 'Compte prêt : cet espace repart vide pour ce compte. Les données précédentes restent dans leur propre compte.');
+            } catch (e) {
+              setMsg(e.message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+          onSend={async () => {
+            setBusy(true);
+            try {
+              await pushRemote(pending.cfg, await encryptSnapshot(snapshot(state), pending.cfg.passphrase));
+              finish(pending.cfg, 'Synchronisation activée : les données de cet appareil sont envoyées vers ce compte (chiffrées).');
+            } catch (e) {
+              setMsg(e.message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+          onCancel={async () => {
+            await signOutSupabase(pending.cfg);
+            setPending(null);
+            setMsg('Connexion annulée : rien n’a été envoyé.');
+          }}
+        />
+      ) : pending ? (
         (() => {
           const own = localOnly(state, pending.remote.snap);
           const replace = (
