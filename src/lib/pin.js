@@ -51,6 +51,7 @@ export function setLockAfter(after) {
 export function clearPin() {
   localStorage.removeItem(PIN_KEY);
   localStorage.removeItem(FAILS_KEY);
+  localStorage.removeItem('stepstime-bio'); // la biométrie suppose un code de secours
   unlock();
 }
 

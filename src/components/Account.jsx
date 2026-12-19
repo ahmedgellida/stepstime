@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, CloudOff, KeyRound, Laptop, Lock, LogIn, LogOut, Mail, MonitorSmartphone, RefreshCw, ShieldCheck, Smartphone, Tablet, Trash2, UserPlus, Users } from 'lucide-react';
+import { ChevronDown, CloudOff, Fingerprint, KeyRound, Laptop, Lock, LogIn, LogOut, Mail, MonitorSmartphone, RefreshCw, ShieldCheck, Smartphone, Tablet, Trash2, UserPlus, Users } from 'lucide-react';
 import { useStore, useUI } from '../store/store';
 import { encryptSnapshot, getConfig, isConfigured, mergeSnapshots, providerOf, pushRemote, setConfig, snapshot, subscribeStatus } from '../lib/sync';
 import { otherProfiles, registry, removeProfile, requestSwitch, setActiveInfo } from '../lib/profiles';
 import { detachDevice, pushDeviceIds, removePushDevice } from '../lib/push';
 import { LOCK_CHOICES, checkPin, clearPin, hasPin, lock, pinRecord, setLockAfter, setPin, subscribeLock, validPin } from '../lib/pin';
 import { cachedDevices, revokeDevice, subscribeDevices, syncDeviceId } from '../lib/devices';
+import { bioAvailable, bioName, clearBio, enableBio, hasBio } from '../lib/biometric';
 import {
   applyRecovery, changeEmail, changePassword, currentUser, deleteAccount, deleteOnlineData, signOutEverywhere, signOutSupabase,
 } from '../lib/supabaseSync';
@@ -26,44 +27,110 @@ export function displayName(settings, cfg = getConfig()) {
 const initialOf = (name) => (name || '?').trim().charAt(0).toUpperCase() || '?';
 
 /**
- * Pastille de compte (page d'accueil, menu) : nom, état de connexion ; ouvre la fenêtre « Mon compte ».
- * Non connecté : bouton « Se connecter ».
+ * Pastille de compte (page d'accueil, barre du haut). Un seul utilisateur sans code : ouvre « Mon compte ».
+ * Sinon, petit menu : passer directement à un autre utilisateur, verrouiller, ajouter, Mon compte.
+ * Non connecté et seul sur l'appareil : bouton « Se connecter ».
  */
 export function AccountChip({ className }) {
   const { state } = useStore();
   const { openModal } = useUI();
   const st = useSyncStatus(); // re-rendu quand la connexion change
+  const [menu, setMenu] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [, setTick] = useState(0);
+  useEffect(() => subscribeLock(() => setTick((x) => x + 1)), []);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!menu) return undefined;
+    const close = (e) => !ref.current?.contains(e.target) && setMenu(false);
+    const esc = (e) => e.key === 'Escape' && setMenu(false);
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [menu]);
   const cfg = getConfig();
   const connected = isConfigured(cfg);
   const name = displayName(state.settings, cfg);
-  if (!connected) {
+  const others = otherProfiles(registry());
+  const pinOn = hasPin();
+  const withMenu = others.length > 0 || pinOn;
+  if (!connected && !withMenu) {
     return (
       <Button size="sm" variant="primary" className={className} onClick={() => openModal('account')}>
         <LogIn className="h-3.5 w-3.5" /> Se connecter
       </Button>
     );
   }
+  const go = async (id) => {
+    setBusy(id || 'new');
+    await leaveTo(id);
+  };
+  const item = 'flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-zinc-50 disabled:opacity-50 dark:hover:bg-zinc-800';
   return (
-    <button
-      type="button"
-      onClick={() => openModal('account')}
-      title={`Mon compte${cfg.email ? ` (${cfg.email})` : ''}`}
-      className={cx('flex items-center gap-2 rounded-full border border-zinc-200 bg-white p-1 text-sm sm:pr-3 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800', className)}
-    >
-      <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-indigo-600 text-xs font-bold text-white">
-        {initialOf(name)}
-        <span
-          className={cx(
-            'absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-zinc-900',
-            st.state === 'error' ? 'bg-red-500' : st.state === 'syncing' ? 'bg-indigo-400' : 'bg-emerald-500'
-          )}
-        />
-      </span>
-      {/* Téléphone : l'initiale suffit, le nom est déjà dans « Bonsoir, … ». */}
-      <span className="hidden max-w-[9rem] truncate font-medium sm:inline">{name || 'Mon compte'}</span>
-      {st.state === 'syncing' && <RefreshCw className="h-3 w-3 animate-spin text-indigo-500" />}
-      {st.state === 'error' && <CloudOff className="h-3 w-3 text-red-500" />}
-    </button>
+    <div ref={ref} className={cx('relative', className)}>
+      <button
+        type="button"
+        onClick={() => (withMenu ? setMenu((m) => !m) : openModal('account'))}
+        aria-haspopup={withMenu ? 'menu' : undefined}
+        aria-expanded={withMenu ? menu : undefined}
+        title={withMenu ? 'Changer d’utilisateur, verrouiller, mon compte' : `Mon compte${cfg?.email ? ` (${cfg.email})` : ''}`}
+        className="account-chip flex items-center gap-2 rounded-full border border-zinc-200 bg-white p-1 text-sm hover:bg-zinc-50 sm:pr-3 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800"
+      >
+        <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-indigo-600 text-xs font-bold text-white">
+          {initialOf(name)}
+          <span
+            className={cx(
+              'absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-zinc-900',
+              !connected ? 'bg-zinc-400' : st.state === 'error' ? 'bg-red-500' : st.state === 'syncing' ? 'bg-indigo-400' : 'bg-emerald-500'
+            )}
+          />
+        </span>
+        {/* Téléphone : l'initiale suffit, le nom est déjà dans « Bonsoir, … ». */}
+        <span className="hidden max-w-[9rem] truncate font-medium sm:inline">{name || 'Mon compte'}</span>
+        {others.length > 0 && <Users className="hidden h-3.5 w-3.5 text-zinc-400 sm:block" />}
+        {st.state === 'syncing' && <RefreshCw className="h-3 w-3 animate-spin text-indigo-500" />}
+        {st.state === 'error' && <CloudOff className="h-3 w-3 text-red-500" />}
+      </button>
+      {menu && (
+        <div role="menu" className="account-menu absolute right-0 top-full z-50 mt-2 w-64 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+          <div className="flex items-center gap-3 border-b border-zinc-100 px-3 py-2.5 dark:border-zinc-800">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-bold text-white">{initialOf(name)}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">{name || 'Vous'}</span>
+              <span className="block truncate text-[11px] text-zinc-500">{connected ? cfg.email || 'Synchronisé' : 'Sur cet appareil seulement'}</span>
+            </span>
+          </div>
+          {others.map((p) => {
+            const label = p.name || p.email || 'Utilisateur sans nom';
+            return (
+              <button key={p.id} role="menuitem" type="button" disabled={Boolean(busy)} onClick={() => go(p.id)} className={item}>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-xs font-bold text-zinc-600 dark:bg-zinc-700 dark:text-zinc-200">
+                  {busy === p.id ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : initialOf(label)}
+                </span>
+                <span className="min-w-0 flex-1 truncate">Passer à {label}</span>
+                {p.pin && <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-400" />}
+              </button>
+            );
+          })}
+          <div className="border-t border-zinc-100 dark:border-zinc-800">
+            {pinOn && (
+              <button role="menuitem" type="button" onClick={() => (setMenu(false), lock())} className={item}>
+                <Lock className="h-4 w-4 text-zinc-500" /> Verrouiller
+              </button>
+            )}
+            <button role="menuitem" type="button" disabled={Boolean(busy)} onClick={() => window.confirm('Ajouter un utilisateur ? Time-Out redémarre sur un espace vide ; vos données restent gardées ici.') && go(null)} className={item}>
+              {busy === 'new' ? <RefreshCw className="h-4 w-4 animate-spin text-zinc-500" /> : <UserPlus className="h-4 w-4 text-zinc-500" />} Ajouter un utilisateur
+            </button>
+            <button role="menuitem" type="button" onClick={() => (setMenu(false), openModal('account'))} className={item}>
+              {connected ? <Users className="h-4 w-4 text-zinc-500" /> : <LogIn className="h-4 w-4 text-zinc-500" />} {connected ? 'Mon compte' : 'Se connecter / Mon compte'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -378,8 +445,49 @@ const pinInput = (value, set, label) => (
   />
 );
 
+/** Empreinte / Face ID en plus du code (le code reste en secours). */
+function BioToggle({ name }) {
+  const [avail, setAvail] = useState(null);
+  const [on, setOn] = useState(hasBio());
+  const a = useAction();
+  useEffect(() => {
+    bioAvailable().then(setAvail);
+  }, []);
+  if (avail === null) return null;
+  if (!avail && !on) return <p className="text-xs text-zinc-500">Empreinte / Face ID : non disponible sur cet appareil ou ce navigateur.</p>;
+  return (
+    <div className="bio-toggle space-y-1 rounded-lg bg-zinc-50 p-2 dark:bg-zinc-800/60">
+      <div className="flex flex-wrap items-center gap-2">
+        <Fingerprint className={cx('h-4 w-4', on ? 'text-emerald-600' : 'text-zinc-400')} />
+        <span className="min-w-0 flex-1 text-sm">{on ? `Déverrouillage par ${bioName()} activé` : `Déverrouiller avec ${bioName()}`}</span>
+        {on ? (
+          <Button size="sm" variant="ghost" onClick={() => (clearBio(), setOn(false))}>
+            Désactiver
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={a.busy}
+            onClick={() =>
+              a.run(async () => {
+                await enableBio(name);
+                setOn(true);
+                return `Activé : l’écran verrouillé proposera ${bioName()}. Le code reste utilisable en secours.`;
+              })
+            }
+          >
+            Activer
+          </Button>
+        )}
+      </div>
+      {a.note}
+    </div>
+  );
+}
+
 /** Code PIN de l'utilisateur actif : créer, changer, délai de verrouillage, supprimer. */
-function PinForm({ synced }) {
+function PinForm({ synced, name }) {
   const rec = pinRecord();
   const [mode, setMode] = useState(rec ? null : 'new'); // null | 'new' | 'change' | 'remove'
   const [cur, setCur] = useState('');
@@ -458,6 +566,7 @@ function PinForm({ synced }) {
       <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
         <ShieldCheck className="h-3.5 w-3.5" /> Code activé ({rec.len} chiffres)
       </p>
+      <BioToggle name={name} />
       {delay}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="primary" onClick={lock} className="max-sm:w-full max-sm:justify-center">
@@ -658,7 +767,7 @@ export function AccountSection() {
       <div className="space-y-2">
         <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{connected ? 'Gérer le compte' : 'Sécurité'}</h4>
         <ActionRow id="pin" open={open} setOpen={setOpen} icon={ShieldCheck} title="Code PIN" hint={pinOn ? 'Activé : demandé pour ouvrir votre espace' : 'Protéger votre espace sur cet appareil'}>
-          <PinForm synced={connected} />
+          <PinForm synced={connected} name={shown} />
         </ActionRow>
       </div>
 

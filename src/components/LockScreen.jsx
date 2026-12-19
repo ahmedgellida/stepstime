@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Delete, Lock, RefreshCw, Users } from 'lucide-react';
+import { Delete, Fingerprint, Lock, RefreshCw, Users } from 'lucide-react';
 import { useStore } from '../store/store';
 import { checkPin, clearPin, failState, isLocked, lock, pinRecord, shouldRelock, subscribeLock, unlock } from '../lib/pin';
 import { otherProfiles, registry } from '../lib/profiles';
 import { getConfig, isConfigured, providerOf } from '../lib/sync';
 import { signInPassword } from '../lib/supabaseSync';
+import { bioName, hasBio, isApple, verifyBio } from '../lib/biometric';
 import { displayName, leaveTo } from './Account';
 import Logo from './Logo';
 import { showToast } from './Toast';
@@ -80,6 +81,20 @@ function LockScreen() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // Empreinte / Face ID : bouton ; proposé d'emblée hors appareils Apple (Safari exige un geste).
+  const bio = hasBio();
+  const tryBio = async () => {
+    setMsg('');
+    try {
+      if (await verifyBio()) unlock();
+    } catch (e) {
+      setMsg(e.message);
+    }
+  };
+  useEffect(() => {
+    if (bio && !isApple() && document.visibilityState === 'visible') tryBio().catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const canReset = isConfigured(cfg) && providerOf(cfg) === 'supabase';
   const reset = async () => {
     if (!pw) return;
@@ -131,6 +146,11 @@ function LockScreen() {
               <Delete className="h-5 w-5" />
             </PadKey>
           </div>
+          {bio && (
+            <Button variant="primary" onClick={tryBio} className="bio-unlock mt-5 w-full max-w-[16rem] justify-center">
+              <Fingerprint className="h-4 w-4" /> Déverrouiller avec {bioName()}
+            </Button>
+          )}
           <div className="mt-6 flex flex-col items-center gap-2 text-sm">
             <button type="button" className="text-indigo-600 underline dark:text-indigo-400" onClick={() => (setMode('forgot'), setMsg(''))}>
               Code oublié ?
