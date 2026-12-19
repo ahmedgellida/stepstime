@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, CloudOff, KeyRound, Lock, LogIn, LogOut, Mail, RefreshCw, Trash2 } from 'lucide-react';
+import { ChevronDown, CloudOff, KeyRound, Lock, LogIn, LogOut, Mail, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react';
 import { useStore, useUI } from '../store/store';
-import { encryptSnapshot, getConfig, isConfigured, mergeSnapshots, providerOf, pushRemote, setConfig, snapshot } from '../lib/sync';
+import { encryptSnapshot, getConfig, isConfigured, mergeSnapshots, providerOf, pushRemote, setConfig, snapshot, subscribeStatus } from '../lib/sync';
+import { otherProfiles, registry, removeProfile, requestSwitch, setActiveInfo } from '../lib/profiles';
+import { detachDevice } from '../lib/push';
 import {
   applyRecovery, changeEmail, changePassword, currentUser, deleteAccount, deleteOnlineData, signOutEverywhere, signOutSupabase,
 } from '../lib/supabaseSync';
@@ -264,6 +266,99 @@ function DeleteForm({ cfg }) {
   );
 }
 
+/** Envoie les dernières modifications avant de quitter l'espace (au plus quelques secondes). */
+function flushSync(ms = 6000) {
+  if (!isConfigured(getConfig()) || navigator.onLine === false) return Promise.resolve();
+  return new Promise((resolve) => {
+    let seen = false;
+    let un = () => {};
+    const end = () => {
+      clearTimeout(t);
+      un();
+      resolve();
+    };
+    const t = setTimeout(end, ms);
+    un = subscribeStatus((st) => {
+      if (st.state === 'syncing') seen = true;
+      else if (seen) end();
+    });
+    window.dispatchEvent(new Event('stepstime-sync'));
+  });
+}
+
+/** Quitte l'espace actuel : dernière synchronisation, rappels serveur détachés, puis redémarrage. */
+async function leaveTo(id) {
+  await flushSync();
+  await detachDevice().catch(() => {});
+  requestSwitch(id);
+}
+
+/** « Utilisateurs de cet appareil » : passer d'un compte à l'autre, chacun avec ses propres données. */
+function ProfilesBlock({ name, cfg }) {
+  const [busy, setBusy] = useState(false);
+  const [, setTick] = useState(0);
+  const others = otherProfiles(registry());
+  const go = async (id, label) => {
+    const unsynced = !isConfigured(cfg);
+    const text = id
+      ? `Passer à ${label} ? Time-Out redémarre sur son espace. Vos données restent gardées sur cet appareil et vous retrouverez tout en revenant.`
+      : `Ajouter un utilisateur ? Time-Out redémarre sur un espace vide où il pourra se connecter à son compte ou créer le sien. Vos données restent gardées sur cet appareil${unsynced ? '' : ' et synchronisées'} ; vous pourrez revenir à tout moment ici.`;
+    if (!window.confirm(text)) return;
+    setBusy(true);
+    try {
+      await leaveTo(id);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = (p, label) => {
+    const warn = p.synced
+      ? `Retirer ${label} de cet appareil ? Ses données restent dans son compte en ligne : il pourra se reconnecter plus tard.`
+      : `Retirer ${label} de cet appareil ? Ses données ne sont PAS synchronisées : elles seront définitivement perdues.`;
+    if (!window.confirm(warn)) return;
+    removeProfile(p.id);
+    setTick((x) => x + 1);
+    showToast(`${label} retiré de cet appareil.`);
+  };
+  return (
+    <div className="profiles-block space-y-2">
+      <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+        <Users className="h-3.5 w-3.5" /> Utilisateurs de cet appareil
+      </h4>
+      <div className="flex items-center gap-3 rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2 dark:border-indigo-500/30 dark:bg-indigo-500/10">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-bold text-white">{initialOf(name)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{name || 'Vous'}</span>
+          <span className="block truncate text-[11px] text-zinc-500">{cfg?.email || (isConfigured(cfg) ? 'Synchronisé' : 'Sur cet appareil seulement')}</span>
+        </span>
+        <span className="shrink-0 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">Actif</span>
+      </div>
+      {others.map((p) => {
+        const label = p.name || p.email || 'Utilisateur sans nom';
+        return (
+          <div key={p.id} className="flex items-center gap-3 rounded-lg border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-sm font-bold text-zinc-600 dark:bg-zinc-700 dark:text-zinc-200">{initialOf(label)}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">{label}</span>
+              <span className="block truncate text-[11px] text-zinc-500">{p.email && p.name ? p.email : p.synced ? 'Synchronisé' : 'Sur cet appareil seulement'}</span>
+            </span>
+            <Button size="sm" variant="primary" disabled={busy} onClick={() => go(p.id, label)} className="shrink-0">
+              {busy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : 'Passer'}
+            </Button>
+            <button type="button" title={`Retirer ${label} de cet appareil`} disabled={busy} onClick={() => remove(p, label)} className="shrink-0 rounded p-1 text-zinc-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10">
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        );
+      })}
+      <Button size="sm" disabled={busy} onClick={() => go(null)} className="max-sm:w-full max-sm:justify-center">
+        {busy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />} Ajouter un utilisateur
+      </Button>
+      {!others.length && <p className="text-xs text-zinc-500">Un proche utilise aussi ce téléphone ou ce PC ? Chacun a son propre espace : données, compte, synchronisation et rappels.</p>}
+    </div>
+  );
+}
+
 /** Ligne repliable d'une action du compte (une seule ouverte à la fois). */
 function ActionRow({ id, open, setOpen, icon: Icon, title, hint, danger, children }) {
   const on = open === id;
@@ -328,6 +423,11 @@ export function AccountSection() {
   }, [supa, userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = displayName(state.settings, cfg);
+  // Nom et adresse de l'utilisateur actif, affichés aux autres utilisateurs de l'appareil.
+  useEffect(() => {
+    setActiveInfo({ name: shown, email: connected && providerOf(cfg) === 'supabase' ? cfg.email : '', synced: connected });
+  }, [shown, connected, cfg?.email]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <section className="account-section space-y-4">
       <div className="flex items-center gap-3 rounded-xl bg-zinc-50 p-3 dark:bg-zinc-800/60">
@@ -351,6 +451,8 @@ export function AccountSection() {
         <input className={inputCls} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} onBlur={save} placeholder="Votre prénom" autoComplete="given-name" />
       </Field>
       <ReligionPicker />
+
+      <ProfilesBlock name={shown} cfg={cfg} />
 
       {connected && (
         <div className="space-y-2">
@@ -433,6 +535,13 @@ export function AuthReturn() {
   const { openModal } = useUI();
   useEffect(() => {
     if (sessionStorage.getItem(RECOVERY_KEY)) openModal('resetPassword');
+    if (sessionStorage.getItem('stepstime-switched')) {
+      sessionStorage.removeItem('stepstime-switched');
+      const r = registry();
+      const p = r.list.find((x) => x.id === r.active);
+      showToast(p?.name || p?.email ? `Bienvenue, ${p.name || p.email} : vous êtes sur votre espace.` : 'Nouvel utilisateur : connectez-vous à votre compte ou créez-le dans Paramètres › Mon compte.', null, 7000);
+      if (!p?.name && !p?.email) openModal('account');
+    }
     const note = sessionStorage.getItem(AUTH_NOTE_KEY);
     if (note) {
       sessionStorage.removeItem(AUTH_NOTE_KEY);

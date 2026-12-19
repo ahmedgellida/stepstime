@@ -143,6 +143,16 @@ export async function disablePush() {
   }
 }
 
+/**
+ * Avant de changer d'utilisateur : retire cet appareil des rappels serveur du compte actuel
+ * (l'abonnement du navigateur est gardé ; il sera rattaché au compte de l'utilisateur suivant).
+ */
+export async function detachDevice() {
+  if (!supabaseReady()) return;
+  const { sb } = await client();
+  await sb.from('push_devices').delete().eq('id', deviceId());
+}
+
 /** À l'ouverture : renouvelle l'abonnement s'il a changé et met à jour les réglages de l'appareil. */
 export async function refreshDevice() {
   const sub = await currentSubscription();

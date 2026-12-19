@@ -13,6 +13,7 @@ import { getConfig, isConfigured } from '../lib/sync';
 import { getAiKey, providerName } from '../lib/ai';
 import AiSection from './AiSection';
 import { AccountSection, displayName } from './Account';
+import { registry } from '../lib/profiles';
 
 function BackupSection() {
   const { state, actions } = useStore();
@@ -172,7 +173,9 @@ export default function SettingsModal({ onClose, section = null }) {
   const theme = { manual: 'Thème manuel', system: 'Thème comme l’appareil', time: 'Thème selon l’heure' }[themeMode()] || 'Thème manuel';
   const syncCfg = getConfig();
   const hints = {
-    account: isConfigured(syncCfg) ? `${displayName(state.settings, syncCfg) || 'Connecté'} · ${syncCfg.email || 'GitHub'}` : 'Non connecté · se connecter ou créer un compte',
+    account:
+      (isConfigured(syncCfg) ? `${displayName(state.settings, syncCfg) || 'Connecté'} · ${syncCfg.email || 'GitHub'}` : 'Non connecté · se connecter ou créer un compte') +
+      (registry().list.length > 1 ? ` · ${registry().list.length} utilisateurs` : ''),
     focus: `Focus ${s.focusMin} min · pause ${s.breakMin} min · longue ${s.longBreakMin} min`,
     device: `${theme} · « Ma journée » ${dayNoticeOn() ? 'activée' : 'désactivée'}`,
     reminders: rc.enabled ? `Activés · matin ${rc.morning ? rc.morningTime : 'non'} · soir ${rc.evening !== false ? rc.eveningTime || '21:00' : 'non'}` : 'Désactivés sur cet appareil',

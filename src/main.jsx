@@ -1,5 +1,7 @@
 // En premier : reprend les données enregistrées sous l'ancien nom (« jalons-… »).
 import './lib/migrateKeys';
+// Puis : installe l'espace de l'utilisateur choisi (« Changer de compte »), avant toute lecture.
+import './lib/profiles';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
