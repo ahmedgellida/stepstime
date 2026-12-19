@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, CalendarPlus, Check, Clock, LayoutDashboard, Lock, Moon, Pause, Play, Plus, Repeat, Sparkles, Sun, Sunrise, Target, Route, ClipboardCheck } from 'lucide-react';
+import { ArrowRight, CalendarPlus, Check, Clock, LayoutDashboard, Lock, Moon, Pause, Play, Repeat, Sun, Sunrise, Target, Route, ClipboardCheck } from 'lucide-react';
 import SwipeRow from '../components/SwipeRow';
-import QuickAdd from '../components/QuickAdd';
 import { postponeWithUndo, toggleDoneWithUndo } from '../components/Toast';
 import { useStore, useUI } from '../store/store';
 import { fmtDate, fmtMinutes, minToTime, timeToMin, todayISO } from '../lib/dates';
@@ -120,8 +119,6 @@ export default function Today() {
         </p>
       </header>
 
-      <QuickAdd defaultDate={T} />
-
       {/* Maintenant / ensuite */}
       {focus ? (
         <FocusCard
@@ -134,25 +131,7 @@ export default function Today() {
           onDone={() => actions.setTaskStatus(focus.task.id, 'done')}
           onOpen={() => navigate('planner')}
         />
-      ) : (
-        <Card className="flex flex-col items-start gap-2 !border-indigo-100 !bg-indigo-50 p-4 sm:flex-row sm:gap-3 sm:p-5 sm:items-center dark:!border-zinc-800 dark:!bg-zinc-900">
-          <span className="text-2xl leading-none" aria-hidden="true">
-            {tasks.length ? '🎉' : <Sparkles className="h-5 w-5 text-indigo-500" />}
-          </span>
-          <div className="flex-1">
-            <div className="font-display font-semibold">{tasks.length ? 'Journée bouclée, bravo !' : "Rien de prévu aujourd'hui"}</div>
-            <p className="text-sm text-zinc-500">
-              {tasks.length ? 'Vous pouvez avancer sur une tâche de demain ou souffler.' : 'Ajoutez une tâche ou laissez le plan remplir vos créneaux libres.'}
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => navigate('plan')}>Plan</Button>
-            <Button size="sm" variant="primary" onClick={addTask}>
-              <Plus className="h-3.5 w-3.5" /> Tâche
-            </Button>
-          </div>
-        </Card>
-      )}
+      ) : null}
 
       {late.length > 0 && (
         <p className="-mt-2 text-xs text-amber-700 dark:text-amber-400">
