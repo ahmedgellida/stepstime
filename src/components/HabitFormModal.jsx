@@ -11,6 +11,7 @@ import ReligionPicker from './ReligionPicker';
 import { allHolidayPeriods, holidaysOf } from '../lib/holidays';
 import PauseEditor, { cleanPauses, pausesError } from './PauseEditor';
 import { Button, Field, Modal, cx, inputCls } from './ui';
+import { ShareWith } from './Share';
 
 export const HABIT_PRESETS = [
   { category: 'routine', kind: 'reading', title: 'Lecture', frequency: 'daily', minutes: 20, time: '22:00', endTime: '22:20' },
@@ -168,6 +169,7 @@ export default function HabitFormModal({ habit, defaults = {}, onClose }) {
       pauseLeaves: Boolean(f.pauseLeaves),
       countsForGoal: f.countsForGoal !== false,
       fill: Boolean(f.fill),
+      sharedWith: habit?.sharedFrom ? [] : f.sharedWith || [],
     };
     const seriesId = multi.length ? habit?.seriesId || uid() : habit?.seriesId || null;
     if (seriesId) data.seriesId = seriesId;
@@ -504,6 +506,7 @@ export default function HabitFormModal({ habit, defaults = {}, onClose }) {
         </div>
         )}
 
+        <ShareWith kind="event" itemId={habit?.id} value={f.sharedWith} onChange={(v) => setF((x) => ({ ...x, sharedWith: v }))} sharedFrom={habit?.sharedFrom} />
         {error && <p className="text-sm text-red-600">{error}</p>}
       </form>
     </Modal>

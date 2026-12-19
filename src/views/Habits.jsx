@@ -16,6 +16,7 @@ import { HABIT_PRESETS } from '../components/HabitFormModal';
 import PauseEditor, { cleanPauses, pausesError } from '../components/PauseEditor';
 import { confirmHoliday, holidayList, holidayPauses, holidaysOf, religiousSupported } from '../lib/holidays';
 import { Button, Card, EmptyState, IconButton, Modal, SectionTitle, cx, inputCls } from '../components/ui';
+import { SharedBadge } from '../components/Share';
 
 const WEEKS = 12;
 
@@ -170,6 +171,7 @@ function HabitCard({ habit, done }) {
             <span aria-hidden className="shrink-0">{eventEmoji(habit, state.settings.religion)}</span>
             {goal && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: goalColorOf(goal) }} />}
             <h3 className="truncate font-semibold" title={habit.title}>{habit.title}</h3>
+            <SharedBadge item={habit} />
           </div>
           <p className="mt-0.5 text-xs text-zinc-500">
             {[frequencyLabel(habit), timeLabel(habit), habit.minutes ? fmtMinutes(habit.minutes) : null, goal?.title].filter(Boolean).join(' · ')}

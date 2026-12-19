@@ -15,6 +15,7 @@ import DeadlineCard from '../components/Deadlines';
 import { Button, Card, cx } from '../components/ui';
 import { AccountChip, displayName } from '../components/Account';
 import { ContactRequestsBanner } from '../components/Contacts';
+import { IncomingSharesList, SharedBadge } from '../components/Share';
 
 const isOpen = (t) => t.status !== 'done' && t.status !== 'postponed';
 const nowMinutes = () => {
@@ -121,6 +122,7 @@ export default function Today() {
       </header>
 
       <ContactRequestsBanner />
+      <IncomingSharesList />
 
       {/* Maintenant / ensuite */}
       {focus ? (
@@ -357,6 +359,7 @@ function TimelineRow({ row, now, color, goal, done, active, onToggle, onStart })
           <div className={cx('flex items-center gap-1.5 text-sm font-semibold', done && 'text-zinc-400 line-through')}>
             {row.habit && <Repeat className="h-3.5 w-3.5 shrink-0 text-emerald-500" />}
             <span className="truncate">{title}</span>
+            <SharedBadge item={row.task || row.habit} />
           </div>
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-zinc-500">
             {tag && (
@@ -401,7 +404,10 @@ function TaskLine({ task, goal, color, active, onToggle, onStart }) {
         {done && <Check className="h-3 w-3" />}
       </button>
       <div className="min-w-0 flex-1">
-        <div className={cx('truncate text-sm font-medium', done && 'text-zinc-400 line-through')}>{task.title}</div>
+        <div className={cx('flex items-center gap-1.5 text-sm font-medium', done && 'text-zinc-400 line-through')}>
+          <span className="truncate">{task.title}</span>
+          <SharedBadge item={task} />
+        </div>
         <div className="flex items-center gap-1.5 truncate text-xs text-zinc-500">
           <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
           {[goal?.title, fmtMinutes(task.estimatedMinutes)].filter(Boolean).join(' · ')}

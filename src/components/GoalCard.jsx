@@ -4,6 +4,7 @@ import { CATEGORIES, HEALTH, MILESTONE_STATUS, PRIORITIES } from '../lib/constan
 import { countdownLabel, fmtDate, fmtMinutes } from '../lib/dates';
 import { Badge, Card, ProgressBar, cx } from './ui';
 import { useGoalColor } from '../lib/useGoalColor';
+import { SharedBadge } from './Share';
 
 export default function GoalCard({ goal }) {
   const { idx } = useStore();
@@ -32,7 +33,10 @@ export default function GoalCard({ goal }) {
         <Badge className={health.badge}>{health.label}</Badge>
       </div>
 
-      <h3 className="font-semibold leading-snug group-hover:text-indigo-600 dark:group-hover:text-indigo-400">{goal.title}</h3>
+      <h3 className="font-semibold leading-snug group-hover:text-indigo-600 dark:group-hover:text-indigo-400">{goal.title}
+        <SharedBadge item={goal} className="ml-1.5 align-middle" />
+        {goal.sharedFrom && goal.sharedProgress != null && <span className="ml-1.5 align-middle text-xs font-normal text-zinc-500">{goal.sharedProgress} % chez {goal.sharedFrom.name || 'le propriétaire'}</span>}
+      </h3>
 
       <div
         className={cx(

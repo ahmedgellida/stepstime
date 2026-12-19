@@ -12,6 +12,7 @@ import { Badge, IconButton, cx } from './ui';
 import { touchDragProps } from '../lib/touchDrag';
 import SwipeRow from './SwipeRow';
 import { postponeWithUndo, toggleDoneWithUndo } from './Toast';
+import { SharedBadge } from './Share';
 
 /**
  * hideDate : la date est déjà donnée par la vue (Planning, vue Jour).
@@ -96,6 +97,7 @@ export default function TaskRow({ task, showGoal = false, draggable = false, hid
           className={cx('block max-w-full text-left text-sm font-medium hover:text-indigo-600 dark:hover:text-indigo-400', done && 'text-zinc-400 line-through dark:text-zinc-500')}
         >
           {task.title}
+          <SharedBadge item={task} className="ml-1.5 align-middle" />
         </button>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
           {/* Téléphone : l'état « Planifiée » (le cas normal) n'est pas répété sur chaque tâche. */}

@@ -322,6 +322,26 @@ export function reducer(state, a) {
       return { ...state, commitments: state.commitments.filter((c) => c.id !== a.id) };
 
     // ── Habitudes ──
+    // ── Partages reçus (copies tenues à jour par ShareManager) ──
+    case 'shared/apply': {
+      const drop = new Set(a.removeIds || []);
+      const put = (list = [], adds = []) => {
+        const byId = new Map(adds.map((x) => [x.id, x]));
+        const kept = list.filter((x) => !drop.has(x.id)).map((x) => (byId.has(x.id) ? byId.get(x.id) : x));
+        const have = new Set(kept.map((x) => x.id));
+        return [...kept, ...adds.filter((x) => !have.has(x.id))];
+      };
+      return {
+        ...state,
+        tasks: put(state.tasks, a.tasks),
+        goals: put(state.goals, a.goals),
+        habits: put(state.habits || [], a.habits),
+        habitLogs: drop.size ? (state.habitLogs || []).filter((l) => !drop.has(l.habitId)) : state.habitLogs,
+        timeEntries: drop.size ? state.timeEntries.filter((e) => !drop.has(e.taskId)) : state.timeEntries,
+        activeTimer: state.activeTimer && drop.has(state.activeTimer.taskId) ? null : state.activeTimer,
+      };
+    }
+
     case 'habit/add':
       return { ...state, habits: [...(state.habits || []), a.habit] };
     case 'habit/update':
@@ -651,6 +671,7 @@ export function StoreProvider({ children }) {
         dispatch({ type: 'plan/apply', updates, adds: adds.map((t) => ({ spawnedNext: false, createdAt: todayISO(), ...t })) }),
       undoSplit: ({ patches, removeIds }) => dispatch({ type: 'task/unsplit', patches, removeIds }),
       applySync: (snap) => dispatch({ type: 'sync/apply', snapshot: snap }),
+      applyShared: (patch) => dispatch({ type: 'shared/apply', ...patch }),
       replaceWithSync: (snap) => dispatch({ type: 'sync/replace', snapshot: snap }),
       recordBackup: (info) => dispatch({ type: 'backup/record', info }),
     };

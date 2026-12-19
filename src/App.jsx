@@ -43,6 +43,7 @@ import PullToSync from './components/PullToSync';
 import Toast from './components/Toast';
 import LockGate from './components/LockScreen';
 import { ContactWatcher } from './components/Contacts';
+import { ShareManager } from './components/Share';
 import { DeviceAutomation } from './components/DeviceExtras';
 import { BottomNav, Fab } from './components/MobileNav';
 import GoalsView from './views/GoalsView';
@@ -197,6 +198,7 @@ export default function App() {
       <Toast />
       <AuthReturn />
       <ContactWatcher />
+      <ShareManager />
       <LockGate />
       <DeviceAutomation />
 

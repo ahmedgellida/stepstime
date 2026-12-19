@@ -8,6 +8,7 @@ import { uid } from '../store/store';
 import { frequencyLabel, timeLabel } from '../lib/habits';
 import { ANCHORS, anchorError, anchorOf, anchorPeriod, nextAnchorSlot, overloadWarning, windowLabel } from '../lib/taskAnchor';
 import { Button, DurationInput, Field, Modal, cx, inputCls } from './ui';
+import { ShareWith } from './Share';
 
 export default function TaskFormModal({ task, defaults = {}, onClose }) {
   const { state, idx, actions } = useStore();
@@ -74,6 +75,7 @@ export default function TaskFormModal({ task, defaults = {}, onClose }) {
       until: form.recurrence !== 'none' ? form.until || null : null,
       date: form.date || null, startTime: form.date && form.startTime ? form.startTime : null,
       estimatedMinutes: Number(form.estimatedMinutes) || 0, recurrence: form.recurrence,
+      sharedWith: task?.sharedFrom ? [] : form.sharedWith || [],
     };
     // Toute la série : mêmes titre, objectif, étape, « à faire pendant », notes ; horaire et durée s'ils ont changé.
     // Chaque créneau garde sa date (et son état).
@@ -314,6 +316,7 @@ export default function TaskFormModal({ task, defaults = {}, onClose }) {
         <Field label="Notes">
           <textarea rows={2} className={inputCls} value={form.notes} onChange={set('notes')} />
         </Field>
+        <ShareWith kind="task" itemId={task?.id} value={form.sharedWith} onChange={(v) => setForm((f) => ({ ...f, sharedWith: v }))} sharedFrom={task?.sharedFrom} />
         {error && <p className="text-sm text-red-600">{error}</p>}
       </form>
     </Modal>

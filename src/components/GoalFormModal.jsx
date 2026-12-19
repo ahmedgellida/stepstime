@@ -7,6 +7,7 @@ import { effectiveHabits } from '../lib/habits';
 import { CATEGORIES, PRIORITIES } from '../lib/constants';
 import { addDays, fmtDate, fmtMinutes, todayISO } from '../lib/dates';
 import { Button, DurationInput, Field, IconButton, Modal, cx, inputCls } from './ui';
+import { ShareWith } from './Share';
 
 const KINDS = [
   ['once', 'Ponctuelle'],
@@ -384,6 +385,7 @@ export default function GoalFormModal({ goal, onClose }) {
           </p>
           <GoalTasksEditor rows={taskRows} setRows={setTaskRows} startDate={form.startDate} deadline={form.deadline} />
         </div>
+        <ShareWith kind="goal" itemId={goal?.id} value={form.sharedWith} onChange={(v) => setForm((f) => ({ ...f, sharedWith: v }))} sharedFrom={goal?.sharedFrom} />
         {error && <p className="text-sm text-red-600">{error}</p>}
       </form>
     </Modal>
