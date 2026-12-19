@@ -153,6 +153,22 @@ export async function detachDevice() {
   await sb.from('push_devices').delete().eq('id', deviceId());
 }
 
+/** Identifiants des appareils du compte qui reçoivent les rappels (application fermée). */
+export async function pushDeviceIds() {
+  if (!supabaseReady()) return [];
+  const { sb } = await client();
+  const { data, error } = await sb.from('push_devices').select('id');
+  if (error) return [];
+  return (data || []).map((d) => d.id);
+}
+
+/** Arrête les rappels serveur d'un autre appareil du compte (retrait depuis « Appareils »). */
+export async function removePushDevice(id) {
+  if (!id || !supabaseReady()) return;
+  const { sb } = await client();
+  await sb.from('push_devices').delete().eq('id', id);
+}
+
 /** À l'ouverture : renouvelle l'abonnement s'il a changé et met à jour les réglages de l'appareil. */
 export async function refreshDevice() {
   const sub = await currentSubscription();

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, CloudOff, KeyRound, Lock, LogIn, LogOut, Mail, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react';
+import { ChevronDown, CloudOff, KeyRound, Laptop, Lock, LogIn, LogOut, Mail, MonitorSmartphone, RefreshCw, ShieldCheck, Smartphone, Tablet, Trash2, UserPlus, Users } from 'lucide-react';
 import { useStore, useUI } from '../store/store';
 import { encryptSnapshot, getConfig, isConfigured, mergeSnapshots, providerOf, pushRemote, setConfig, snapshot, subscribeStatus } from '../lib/sync';
 import { otherProfiles, registry, removeProfile, requestSwitch, setActiveInfo } from '../lib/profiles';
-import { detachDevice } from '../lib/push';
+import { detachDevice, pushDeviceIds, removePushDevice } from '../lib/push';
+import { LOCK_CHOICES, checkPin, clearPin, hasPin, lock, pinRecord, setLockAfter, setPin, subscribeLock, validPin } from '../lib/pin';
+import { cachedDevices, revokeDevice, subscribeDevices, syncDeviceId } from '../lib/devices';
 import {
   applyRecovery, changeEmail, changePassword, currentUser, deleteAccount, deleteOnlineData, signOutEverywhere, signOutSupabase,
 } from '../lib/supabaseSync';
@@ -287,7 +289,7 @@ function flushSync(ms = 6000) {
 }
 
 /** Quitte l'espace actuel : dernière synchronisation, rappels serveur détachés, puis redémarrage. */
-async function leaveTo(id) {
+export async function leaveTo(id) {
   await flushSync();
   await detachDevice().catch(() => {});
   requestSwitch(id);
@@ -339,7 +341,10 @@ function ProfilesBlock({ name, cfg }) {
           <div key={p.id} className="flex items-center gap-3 rounded-lg border border-zinc-200 px-3 py-2 dark:border-zinc-800">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-sm font-bold text-zinc-600 dark:bg-zinc-700 dark:text-zinc-200">{initialOf(label)}</span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{label}</span>
+              <span className="flex items-center gap-1 truncate text-sm font-medium">
+                {label}
+                {p.pin && <Lock className="h-3 w-3 shrink-0 text-zinc-400" aria-label="Protégé par un code" />}
+              </span>
               <span className="block truncate text-[11px] text-zinc-500">{p.email && p.name ? p.email : p.synced ? 'Synchronisé' : 'Sur cet appareil seulement'}</span>
             </span>
             <Button size="sm" variant="primary" disabled={busy} onClick={() => go(p.id, label)} className="shrink-0">
@@ -355,6 +360,192 @@ function ProfilesBlock({ name, cfg }) {
         {busy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />} Ajouter un utilisateur
       </Button>
       {!others.length && <p className="text-xs text-zinc-500">Un proche utilise aussi ce téléphone ou ce PC ? Chacun a son propre espace : données, compte, synchronisation et rappels.</p>}
+    </div>
+  );
+}
+
+const pinInput = (value, set, label) => (
+  <input
+    type="password"
+    inputMode="numeric"
+    pattern="[0-9]*"
+    maxLength={6}
+    autoComplete="off"
+    aria-label={label}
+    className={cx(inputCls, 'tracking-[0.4em]')}
+    value={value}
+    onChange={(e) => set(e.target.value.replace(/\D/g, '').slice(0, 6))}
+  />
+);
+
+/** Code PIN de l'utilisateur actif : créer, changer, délai de verrouillage, supprimer. */
+function PinForm({ synced }) {
+  const rec = pinRecord();
+  const [mode, setMode] = useState(rec ? null : 'new'); // null | 'new' | 'change' | 'remove'
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [conf, setConf] = useState('');
+  const [after, setAfter] = useState(rec?.after ?? 5);
+  const a = useAction();
+  const reset = () => {
+    setCur('');
+    setNext('');
+    setConf('');
+  };
+  const save = () => {
+    if (!validPin(next)) return a.fail('Le code doit comporter 4 à 6 chiffres.');
+    if (next !== conf) return a.fail('Les deux saisies du code sont différentes.');
+    a.run(async () => {
+      if (mode === 'change' && !(await checkPin(cur)).ok) throw new Error('Code actuel incorrect.');
+      await setPin(next, Number(after));
+      reset();
+      setMode(null);
+      return mode === 'change' ? 'Code changé.' : 'Code enregistré : votre espace est protégé.';
+    });
+  };
+  const remove = () =>
+    a.run(async () => {
+      if (!(await checkPin(cur)).ok) throw new Error('Code incorrect.');
+      clearPin();
+      reset();
+      setMode('new');
+      return 'Code supprimé : votre espace s’ouvre sans code.';
+    });
+  const delay = (
+    <Field label="Demander le code">
+      <select
+        className={inputCls}
+        value={after}
+        onChange={(e) => {
+          setAfter(Number(e.target.value));
+          if (rec) setLockAfter(Number(e.target.value));
+        }}
+      >
+        {LOCK_CHOICES.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+  if (!rec || mode === 'new' || mode === 'change')
+    return (
+      <div className="space-y-2">
+        <p className="text-xs text-zinc-500">
+          Le code est demandé à l’ouverture de Time-Out et quand on passe sur votre espace : un proche qui utilise le même appareil ne voit pas vos données.
+        </p>
+        {!synced && <p className="text-xs text-amber-700 dark:text-amber-400">Sans compte connecté, un code oublié ne pourra pas être réinitialisé.</p>}
+        {mode === 'change' && <Field label="Code actuel">{pinInput(cur, setCur, 'Code actuel')}</Field>}
+        <Field label="Nouveau code (4 à 6 chiffres)">{pinInput(next, setNext, 'Nouveau code')}</Field>
+        <Field label="Confirmer le code">{pinInput(conf, setConf, 'Confirmer le code')}</Field>
+        {delay}
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="primary" disabled={a.busy} onClick={save} className="max-sm:w-full max-sm:justify-center">
+            <ShieldCheck className="h-3.5 w-3.5" /> {mode === 'change' ? 'Changer le code' : 'Activer le code'}
+          </Button>
+          {mode === 'change' && (
+            <Button size="sm" variant="ghost" onClick={() => (reset(), setMode(null))} className="max-sm:w-full max-sm:justify-center">
+              Annuler
+            </Button>
+          )}
+        </div>
+        {a.note}
+      </div>
+    );
+  return (
+    <div className="space-y-2">
+      <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+        <ShieldCheck className="h-3.5 w-3.5" /> Code activé ({rec.len} chiffres)
+      </p>
+      {delay}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="primary" onClick={lock} className="max-sm:w-full max-sm:justify-center">
+          <Lock className="h-3.5 w-3.5" /> Verrouiller maintenant
+        </Button>
+        <Button size="sm" onClick={() => (reset(), setMode('change'))} className="max-sm:w-full max-sm:justify-center">
+          Changer le code
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => (reset(), setMode(mode === 'remove' ? null : 'remove'))} className="max-sm:w-full max-sm:justify-center">
+          Supprimer le code
+        </Button>
+      </div>
+      {mode === 'remove' && (
+        <div className="space-y-2">
+          <Field label="Code actuel">{pinInput(cur, setCur, 'Code actuel')}</Field>
+          <Button size="sm" variant="danger" disabled={a.busy || !cur} onClick={remove} className="max-sm:w-full max-sm:justify-center">
+            Supprimer le code
+          </Button>
+        </div>
+      )}
+      {a.note}
+    </div>
+  );
+}
+
+const when = (t) => {
+  if (!t) return '';
+  const d = new Date(t);
+  const hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const day = (x) => new Date(x).toDateString();
+  if (day(t) === day(Date.now())) return `aujourd’hui à ${hm}`;
+  if (day(t) === day(Date.now() - 86400000)) return `hier à ${hm}`;
+  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: new Date().getFullYear() === d.getFullYear() ? undefined : 'numeric' });
+};
+const KIND_ICON = { phone: Smartphone, tablet: Tablet, computer: Laptop };
+
+/** Appareils qui synchronisent ce compte (liste chiffrée dans les données synchronisées). */
+function DevicesForm({ cfg }) {
+  const [, setTick] = useState(0);
+  const [pushIds, setPushIds] = useState([]);
+  useEffect(() => subscribeDevices(() => setTick((x) => x + 1)), []);
+  useEffect(() => {
+    pushDeviceIds().then(setPushIds).catch(() => {});
+    window.dispatchEvent(new Event('stepstime-sync')); // liste à jour
+  }, []);
+  const me = syncDeviceId();
+  const list = Object.entries(cachedDevices())
+    .map(([id, d]) => ({ id, ...d }))
+    .sort((x, y) => (x.id === me ? -1 : y.id === me ? 1 : (y.seenAt || 0) - (x.seenAt || 0)));
+  const remove = (d) => {
+    if (!window.confirm(`Retirer « ${d.label} » de votre compte ? Il arrêtera de se synchroniser et de recevoir vos rappels dès qu’il se connectera à internet. Ses données locales ne sont pas effacées.`)) return;
+    revokeDevice(d.id);
+    removePushDevice(d.pushId).catch(() => {});
+    setPushIds((p) => p.filter((x) => x !== d.pushId));
+    window.dispatchEvent(new Event('stepstime-sync'));
+    showToast(`« ${d.label} » retiré du compte.`);
+  };
+  return (
+    <div className="devices-list space-y-2">
+      {list.length === 0 && <p className="text-xs text-zinc-500">La liste se remplit à la prochaine synchronisation de chaque appareil.</p>}
+      {list.map((d) => {
+        const Icon = KIND_ICON[d.kind] || MonitorSmartphone;
+        const mine = d.id === me;
+        return (
+          <div key={d.id} className={cx('flex items-center gap-3 rounded-lg border px-3 py-2', d.revokedAt ? 'border-dashed border-zinc-200 opacity-60 dark:border-zinc-700' : 'border-zinc-200 dark:border-zinc-800')}>
+            <Icon className={cx('h-5 w-5 shrink-0', mine ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-400')} />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5">
+                <span className="truncate text-sm font-medium">{d.label}</span>
+                {mine && <span className="shrink-0 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">Cet appareil</span>}
+              </span>
+              <span className="block truncate text-[11px] text-zinc-500">
+                {d.revokedAt
+                  ? 'Retrait en cours : se déconnectera à sa prochaine connexion'
+                  : `${mine ? 'Synchronisé' : 'Vu'} ${when(d.seenAt)}${d.pushId && pushIds.includes(d.pushId) ? ' · rappels activés' : ''}`}
+              </span>
+            </span>
+            {!mine && !d.revokedAt && (
+              <Button size="sm" variant="ghost" onClick={() => remove(d)} className="shrink-0 text-red-600 dark:text-red-400">
+                Retirer
+              </Button>
+            )}
+          </div>
+        );
+      })}
+      <p className="text-xs text-zinc-500">
+        Un appareil apparaît après sa première synchronisation avec cette version de Time-Out. Appareil perdu ? Retirez-le ici{providerOf(cfg) === 'supabase' ? ', ou utilisez « Se déconnecter › Tous mes appareils »' : ''}.
+      </p>
     </div>
   );
 }
@@ -382,6 +573,12 @@ function ActionRow({ id, open, setOpen, icon: Icon, title, hint, danger, childre
   );
 }
 
+function useDevicesSnapshot() {
+  const [d, setD] = useState(cachedDevices);
+  useEffect(() => subscribeDevices(() => setD(cachedDevices())), []);
+  return d;
+}
+
 /**
  * Section « Mon compte » (paramètres et fenêtre du même nom) : profil (nom, religion), état de la
  * connexion, et gestion du compte : mot de passe, adresse, phrase secrète, déconnexion, suppression.
@@ -394,6 +591,10 @@ export function AccountSection() {
   const supa = connected && providerOf(cfg) === 'supabase';
   const [name, setName] = useState(state.settings.userName || '');
   const [open, setOpen] = useState(null);
+  const [, setPinTick] = useState(0);
+  useEffect(() => subscribeLock(() => setPinTick((x) => x + 1)), []);
+  const pinOn = hasPin();
+  const nDevices = Object.values(useDevicesSnapshot()).filter((d) => !d.revokedAt).length;
   const nameRef = useRef(name);
   nameRef.current = name;
   const saved = useRef(state.settings.userName || '');
@@ -425,8 +626,8 @@ export function AccountSection() {
   const shown = displayName(state.settings, cfg);
   // Nom et adresse de l'utilisateur actif, affichés aux autres utilisateurs de l'appareil.
   useEffect(() => {
-    setActiveInfo({ name: shown, email: connected && providerOf(cfg) === 'supabase' ? cfg.email : '', synced: connected });
-  }, [shown, connected, cfg?.email]); // eslint-disable-line react-hooks/exhaustive-deps
+    setActiveInfo({ name: shown, email: connected && providerOf(cfg) === 'supabase' ? cfg.email : '', synced: connected, pin: pinOn });
+  }, [shown, connected, cfg?.email, pinOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <section className="account-section space-y-4">
@@ -454,9 +655,18 @@ export function AccountSection() {
 
       <ProfilesBlock name={shown} cfg={cfg} />
 
+      <div className="space-y-2">
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{connected ? 'Gérer le compte' : 'Sécurité'}</h4>
+        <ActionRow id="pin" open={open} setOpen={setOpen} icon={ShieldCheck} title="Code PIN" hint={pinOn ? 'Activé : demandé pour ouvrir votre espace' : 'Protéger votre espace sur cet appareil'}>
+          <PinForm synced={connected} />
+        </ActionRow>
+      </div>
+
       {connected && (
         <div className="space-y-2">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Gérer le compte</h4>
+          <ActionRow id="devices" open={open} setOpen={setOpen} icon={MonitorSmartphone} title="Appareils connectés" hint={nDevices ? `${nDevices} appareil${nDevices > 1 ? 's' : ''} synchronisé${nDevices > 1 ? 's' : ''}` : 'Liste des appareils du compte'}>
+            <DevicesForm cfg={cfg} />
+          </ActionRow>
           {supa && (
             <ActionRow id="password" open={open} setOpen={setOpen} icon={KeyRound} title="Changer le mot de passe" hint="Le mot de passe qui ouvre votre compte">
               <PasswordForm cfg={cfg} />

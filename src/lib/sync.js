@@ -10,6 +10,7 @@
 // • Le jeton GitHub et la phrase secrète restent sur l'appareil (localStorage, hors sauvegardes).
 
 import { pullSupabase, pushSupabase } from './supabaseSync';
+import { forgetDevices, mergeDevices } from './devices';
 
 export const SYNCED_COLLECTIONS = ['goals', 'milestones', 'tasks', 'timeEntries', 'commitments', 'reviews', 'protections', 'habits', 'habitLogs', 'priorities', 'dateChanges'];
 const GIST_FILE = 'stepstime-sync.json';
@@ -48,6 +49,8 @@ export function getConfig() {
   }
 }
 export function setConfig(cfg) {
+  // Nouvelle connexion ou déconnexion : cet appareil repart avec un nouvel identifiant d'appareil.
+  if (!isConfigured(cfg) || !isConfigured(getConfig())) forgetDevices();
   if (cfg) localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
   else localStorage.removeItem(CONFIG_KEY);
   setStatus({ state: isConfigured(cfg) ? 'idle' : 'off', error: null });
@@ -145,6 +148,7 @@ export function mergeSnapshots(local, remote, now = Date.now()) {
     tombstones,
   };
   for (const k of SYNCED_COLLECTIONS) merged[k] = mergeCollection(local[k], remote[k], tombstones);
+  merged.devices = mergeDevices(local.devices, remote.devices, now);
   return merged;
 }
 

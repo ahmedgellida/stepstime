@@ -3,7 +3,11 @@ import { migrate, useStore } from '../store/store';
 import {
   decryptSnapshot, encryptSnapshot, fingerprint, getConfig, isConfigured, mergeSnapshots, providerOf, pullRemote, pushRemote, setStatus, snapshot, subscribeStatus,
 } from '../lib/sync';
-import { watchSupabase } from '../lib/supabaseSync';
+import { signOutSupabase, watchSupabase } from '../lib/supabaseSync';
+import { devicesKey, setCachedDevices, withThisDevice } from '../lib/devices';
+import { deviceId, detachDevice } from '../lib/push';
+import { setConfig } from '../lib/sync';
+import { showToast } from './Toast';
 
 /** Lit et déchiffre l'instantané distant (null s'il n'existe pas encore). */
 export async function fetchRemote(cfg) {
@@ -41,10 +45,22 @@ export default function SyncManager() {
       const remote = await fetchRemote(cfg);
       const local = snapshot(stateRef.current);
       const merged = remote ? mergeSnapshots(local, remote.snap) : local;
+      // Liste des appareils du compte : fiche de cet appareil, retraits demandés ici.
+      const { devices, revoked } = withThisDevice(merged.devices, { pushId: localStorage.getItem('stepstime-device-id') ? deviceId() : '' });
+      if (revoked) {
+        // Retiré depuis un autre appareil : on se déconnecte (les données locales restent).
+        await detachDevice().catch(() => {});
+        if (providerOf(cfg) === 'supabase') await signOutSupabase(cfg);
+        setConfig(null);
+        showToast('Cet appareil a été retiré de votre compte depuis un autre appareil : synchronisation arrêtée. Vos données restent ici.', null, 9000);
+        return;
+      }
+      merged.devices = devices;
       if (remote) actions.applySync(remote.snap);
-      if (!remote || fingerprint(merged) !== fingerprint(remote.snap)) {
+      if (!remote || fingerprint(merged) !== fingerprint(remote.snap) || devicesKey(devices) !== devicesKey(remote.snap.devices)) {
         await pushRemote(cfg, await encryptSnapshot(merged, cfg.passphrase, remote?.salt));
       }
+      setCachedDevices(devices); // après l'envoi : les retraits demandés ici sont partis
       lastSynced.current = fingerprint(merged);
       setStatus({ state: 'idle', lastSyncAt: new Date().toISOString(), error: null });
     } catch (e) {

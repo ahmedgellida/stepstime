@@ -41,6 +41,7 @@ import Today from './views/Today';
 import AlertStack from './components/AlertStack';
 import PullToSync from './components/PullToSync';
 import Toast from './components/Toast';
+import LockGate from './components/LockScreen';
 import { DeviceAutomation } from './components/DeviceExtras';
 import { BottomNav, Fab } from './components/MobileNav';
 import GoalsView from './views/GoalsView';
@@ -194,6 +195,7 @@ export default function App() {
       <PullToSync />
       <Toast />
       <AuthReturn />
+      <LockGate />
       <DeviceAutomation />
 
       <SyncManager />

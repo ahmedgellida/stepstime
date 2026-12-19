@@ -41,8 +41,8 @@ const saveRegistry = (r) => localStorage.setItem(REG_KEY, JSON.stringify(r));
 export function setActiveInfo(info) {
   const r = registry();
   const p = r.list.find((x) => x.id === r.active);
-  const next = { name: info.name || '', email: info.email || '', synced: Boolean(info.synced) };
-  if (p.name === next.name && p.email === next.email && p.synced === next.synced) return;
+  const next = { name: info.name || '', email: info.email || '', synced: Boolean(info.synced), pin: Boolean(info.pin) };
+  if (p.name === next.name && p.email === next.email && p.synced === next.synced && Boolean(p.pin) === next.pin) return;
   Object.assign(p, next);
   saveRegistry(r);
 }
