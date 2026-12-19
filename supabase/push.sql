@@ -55,7 +55,7 @@ begin
   end if;
   delete from push_reminders r
   where r.device_id = p_device and r.sent_at is null
-    and r.key not like 'test:%' and r.key not like '%|snooze|%'  -- tests et rappels reportés : gardés
+    and r.key not like 'test:%' and r.key not like '%|snooze|%' and r.key not like 'contact:%'  -- tests, rappels reportés et contacts : gardés
     and not exists (select 1 from jsonb_array_elements(p_items) i where i->>'key' = r.key);
   insert into push_reminders (device_id, user_id, key, fire_at, title, body, url)
   select p_device, auth.uid(), i->>'key', (i->>'fireAt')::timestamptz, i->>'title', i->>'body', i->>'url'

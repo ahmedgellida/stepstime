@@ -6,6 +6,7 @@ import { otherProfiles, registry, removeProfile, requestSwitch, setActiveInfo } 
 import { detachDevice, pushDeviceIds, removePushDevice } from '../lib/push';
 import { LOCK_CHOICES, checkPin, clearPin, hasPin, lock, pinRecord, setLockAfter, setPin, subscribeLock, validPin } from '../lib/pin';
 import { cachedDevices, revokeDevice, subscribeDevices, syncDeviceId } from '../lib/devices';
+import { ContactsForm, useContacts } from './Contacts';
 import { bioAvailable, bioName, clearBio, enableBio, hasBio } from '../lib/biometric';
 import {
   applyRecovery, changeEmail, changePassword, currentUser, deleteAccount, deleteOnlineData, signOutEverywhere, signOutSupabase,
@@ -692,14 +693,15 @@ function useDevicesSnapshot() {
  * Section « Mon compte » (paramètres et fenêtre du même nom) : profil (nom, religion), état de la
  * connexion, et gestion du compte : mot de passe, adresse, phrase secrète, déconnexion, suppression.
  */
-export function AccountSection() {
+export function AccountSection({ section = null }) {
   const { state, actions } = useStore();
   const st = useSyncStatus(); // re-rendu à la connexion / déconnexion
   const cfg = getConfig();
   const connected = isConfigured(cfg);
   const supa = connected && providerOf(cfg) === 'supabase';
   const [name, setName] = useState(state.settings.userName || '');
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState(section);
+  const contacts = useContacts();
   const [, setPinTick] = useState(0);
   useEffect(() => subscribeLock(() => setPinTick((x) => x + 1)), []);
   const pinOn = hasPin();
@@ -773,6 +775,18 @@ export function AccountSection() {
 
       {connected && (
         <div className="space-y-2">
+          {supa && (
+            <ActionRow
+              id="contacts"
+              open={open}
+              setOpen={setOpen}
+              icon={Users}
+              title={contacts.incoming.length ? `Contacts · ${contacts.incoming.length} demande${contacts.incoming.length > 1 ? 's' : ''} reçue${contacts.incoming.length > 1 ? 's' : ''}` : 'Contacts'}
+              hint={contacts.contacts.length ? `${contacts.contacts.length} contact${contacts.contacts.length > 1 ? 's' : ''}` : 'Ajouter des utilisateurs par leur adresse e-mail'}
+            >
+              <ContactsForm />
+            </ActionRow>
+          )}
           <ActionRow id="devices" open={open} setOpen={setOpen} icon={MonitorSmartphone} title="Appareils connectés" hint={nDevices ? `${nDevices} appareil${nDevices > 1 ? 's' : ''} synchronisé${nDevices > 1 ? 's' : ''}` : 'Liste des appareils du compte'}>
             <DevicesForm cfg={cfg} />
           </ActionRow>
@@ -807,7 +821,7 @@ export function AccountSection() {
 }
 
 /** Fenêtre « Mon compte » (pastille de la page d'accueil). */
-export default function AccountModal({ onClose }) {
+export default function AccountModal({ onClose, section = null }) {
   return (
     <Modal
       open
@@ -819,7 +833,7 @@ export default function AccountModal({ onClose }) {
         </Button>
       }
     >
-      <AccountSection />
+      <AccountSection section={section} />
     </Modal>
   );
 }
@@ -834,6 +848,8 @@ const AUTH_NOTE_KEY = 'stepstime-auth-note';
 export function captureAuthReturn() {
   if (typeof window === 'undefined') return;
   const h = window.location.hash;
+  // Notification « Demande de contact » : ouvrir Mon compte › Contacts.
+  if (/[?&]act=contacts\b/.test(window.location.search)) sessionStorage.setItem('stepstime-open-contacts', '1');
   if (!/(^#|&)(access_token|error_description|error|message)=/.test(h)) return;
   const p = new URLSearchParams(h.replace(/^#\/?/, ''));
   if (p.get('type') === 'recovery' && p.get('access_token')) {
@@ -854,6 +870,10 @@ export function AuthReturn() {
   const { openModal } = useUI();
   useEffect(() => {
     if (sessionStorage.getItem(RECOVERY_KEY)) openModal('resetPassword');
+    else if (sessionStorage.getItem('stepstime-open-contacts')) {
+      sessionStorage.removeItem('stepstime-open-contacts');
+      openModal('account', { section: 'contacts' });
+    }
     if (sessionStorage.getItem('stepstime-switched')) {
       sessionStorage.removeItem('stepstime-switched');
       const r = registry();

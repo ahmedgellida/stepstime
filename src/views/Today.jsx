@@ -14,6 +14,7 @@ import { MonthPriorities } from '../components/Priorities';
 import DeadlineCard from '../components/Deadlines';
 import { Button, Card, cx } from '../components/ui';
 import { AccountChip, displayName } from '../components/Account';
+import { ContactRequestsBanner } from '../components/Contacts';
 
 const isOpen = (t) => t.status !== 'done' && t.status !== 'postponed';
 const nowMinutes = () => {
@@ -118,6 +119,8 @@ export default function Today() {
           {habits.length > 0 && ` · ${habitsLeft ? `${habitsLeft} événement${habitsLeft > 1 ? 's' : ''} à faire` : 'événements faits'}`}
         </p>
       </header>
+
+      <ContactRequestsBanner />
 
       {/* Maintenant / ensuite */}
       {focus ? (
